@@ -908,10 +908,58 @@ $('#btn-clear-all').addEventListener('click', () => {
   }
 });
 
+/* ---------------------------- offline readiness --------------------------- */
+let offlineReady = false;
+function setOfflineStatus(ready, note) {
+  offlineReady = ready;
+  const dot = $('#offline-dot');
+  const text = $('#offline-status-text');
+  if (dot) dot.style.background = ready ? '#8FD9A8' : '#F2C879';
+  if (text) text.textContent = ready ? 'Ready offline' : 'Preparing…';
+
+  const icon = $('#offline-readiness-icon');
+  const title = $('#offline-readiness-title');
+  const desc = $('#offline-readiness-desc');
+  const card = $('#offline-readiness-card');
+  if (!icon) return;
+  if (ready) {
+    icon.textContent = '✅';
+    title.textContent = 'Ready to work offline';
+    desc.textContent = 'The app is fully cached on this device. Safe to switch off data now.';
+    card.style.borderColor = 'var(--success)';
+  } else {
+    icon.textContent = '⏳';
+    title.textContent = 'Not fully cached yet';
+    desc.textContent = note || 'Stay connected for a moment while the app finishes storing itself on this device.';
+    card.style.borderColor = 'var(--accent)';
+  }
+}
+
 /* -------------------------------- boot -------------------------------- */
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
-  });
+  setOfflineStatus(false);
+  if (location.protocol !== 'https:' && location.hostname !== 'localhost') {
+    setOfflineStatus(false, 'This page was opened directly from a file, not from the website — offline mode only works when loaded from the live HTTPS site at least once.');
+  } else {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').then((reg) => {
+        if (navigator.serviceWorker.controller) setOfflineStatus(true);
+        const track = (worker) => {
+          if (!worker) return;
+          worker.addEventListener('statechange', () => {
+            if (worker.state === 'activated') setOfflineStatus(true);
+          });
+        };
+        track(reg.installing || reg.waiting);
+        reg.addEventListener('updatefound', () => track(reg.installing));
+      }).catch((err) => {
+        console.error('Service worker registration failed:', err);
+        setOfflineStatus(false, 'Could not set up offline mode on this browser. Try reloading once while connected.');
+      });
+      navigator.serviceWorker.addEventListener('controllerchange', () => setOfflineStatus(true));
+    });
+  }
+} else {
+  setOfflineStatus(false, 'This browser does not support offline mode. Try Chrome or the built-in browser on your phone.');
 }
 renderDashboard();
